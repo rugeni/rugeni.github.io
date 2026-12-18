@@ -1,11 +1,570 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <title>rugeni — главная</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Генератор запоминаемых паролей</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#14171c; color:#e8eaed; font-family:system-ui,sans-serif;
+         max-width:640px; margin:0 auto; padding:24px 16px; line-height:1.55; }
+  h1 { font-size:1.5em; }
+  h2 { font-size:1.1em; margin:0 0 10px; }
+  .mono { font-family:ui-monospace,monospace; background:#1e232b; padding:2px 8px;
+          border-radius:6px; letter-spacing:.5px; }
+  .card { background:#1e232b; border-radius:12px; padding:16px 20px; margin:16px 0; }
+  .pw   { font-family:ui-monospace,monospace; font-size:1.8em; letter-spacing:1px;
+          word-break:break-all; margin:10px 0 4px; }
+  .hint { color:#9aa7b8; font-size:.95em; margin:4px 0; }
+  .ok   { color:#7ddb8a; } .warn { color:#f2c069; }
+  .sample { color:#9aa7b8; font-size:.95em; }
+  button { font-size:1em; border-radius:8px; border:1px solid #3a4351;
+           background:#2b6cb0; color:#fff; padding:10px 18px; cursor:pointer; }
+  button.ghost { background:transparent; color:#e8eaed; }
+  button:hover { filter:brightness(1.15); }
+  small { color:#7d8794; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+
+  /* Настройки */
+  .field { display:flex; align-items:center; gap:10px; margin:8px 0; flex-wrap:wrap; }
+  .field label { color:#9aa7b8; min-width:180px; }
+  .field input[type=number], .field select {
+    background:#14171c; color:#e8eaed; border:1px solid #3a4351;
+    border-radius:6px; padding:6px 8px; width:100px; }
+  /* Широкий селектор для названий стилей */
+  #setStyle { width:190px; }
+  .field input[type=checkbox] { width:18px; height:18px; }
+  .field .narrow { width:70px; }
+  #symCountWrap { display:flex; align-items:center; gap:10px; }
+
+  /* Список паролей */
+  .item { border-top:1px solid #2a313b; padding:12px 0; }
+  .item:first-child { border-top:none; }
+  .item .pw { font-size:1.3em; margin:4px 0 2px; }
+  .btn-small { padding:6px 12px; font-size:.9em; }
+  .item .row { margin-top:6px; }
+</style>
 </head>
 <body>
-  <h1>Добро пожаловать на rugeni.github.io</h1>
-  <p>Это сайт нашей организации.</p>
+<h1>Генератор запоминаемых паролей</h1>
+<p>Пароль = <b>число</b> + первые буквы слов из частотного словаря,
+   набранные <b>в английской раскладке</b>.</p>
+<p>Пример: 137 Гулять Морозный Лестница → <span class="mono">137UekVjhKtc</span><br>
+   Связная фраза: 137 Хмурый Мальчуган Ударил → <span class="mono">137Vekvfvfgkl</span></p>
+
+<!-- Блок генерации (при количестве = 1) -->
+<div class="card" id="single">
+  <p class="hint">Ваш пароль:</p>
+  <p class="pw mono" id="pw">—</p>
+  <p class="hint" id="hint"></p>
+  <p class="hint">Набирать при английской раскладке</p>
+  <div class="row">
+    <button id="gen">Сгенерировать</button>
+    <button class="ghost" id="copy">Копировать</button>
+    <button class="ghost" id="export">Скачать .txt</button>
+  </div>
+</div>
+
+<!-- Блок пакетной генерации (при количестве > 1) -->
+<div class="card" id="multi" style="display:none">
+  <p class="hint" id="multiHead"></p>
+  <div id="list"></div>
+  <div class="row">
+    <button id="genMulti">Сгенерировать заново</button>
+    <button class="ghost" id="exportMulti">Скачать .txt</button>
+  </div>
+</div>
+
+<!-- Настройки -->
+<div class="card">
+  <h2>Настройки</h2>
+  <div class="field">
+    <label for="setStyle">Стиль фразы</label>
+    <select id="setStyle">
+      <option value="story">Связная фраза</option>
+      <option value="classic">Просто слова подряд</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="setWords">Слов в пароле</label>
+    <select id="setWords">
+      <option value="3">3</option><option value="4">4</option><option value="5">5</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="setLetters">Букв из каждого слова</label>
+    <select id="setLetters">
+      <option value="3">3</option><option value="4">4</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="setMin">Диапазон чисел, от</label>
+    <input type="number" id="setMin" class="narrow" min="1" value="100">
+    <label for="setMax" style="min-width:auto">до</label>
+    <input type="number" id="setMax" class="narrow" min="1" value="999">
+  </div>
+  <div class="field">
+    <label for="setCount">Количество паролей</label>
+    <input type="number" id="setCount" class="narrow" min="1" max="20" value="1">
+  </div>
+  <div class="field">
+    <label for="setSym">Добавить случайные символы</label>
+    <input type="checkbox" id="setSym">
+    <div id="symCountWrap" style="display:none">
+      <input type="number" id="setSymCount" class="narrow" min="1" max="4" value="2">
+      <label for="setSymCount" style="min-width:auto">шт. (1–4)</label>
+    </div>
+  </div>
+  <p class="hint">Настройки сохраняются в браузере автоматически.</p>
+</div>
+
+<div class="card">
+  <p id="stat">Загрузка словаря…</p>
+  <p class="sample" id="sample"></p>
+  <small id="src"></small>
+</div>
+
+<p><small>Словарь: О. Н. Ляшевская, С. А. Шаров. Частотный словарь современного
+русского языка (НКРЯ). Слова: сущ./глаг./прил., длина ≥ 6, частота ≥ 1 ipm.
+Знаки препинания в пароле допустимы: буквы Х,Ъ,Ж,Э,Б,Ю,Ё дают [{,}],;,',&lt;,&gt;,`.
+В режиме «Связная фраза» слова согласуются по роду (по окончаниям).</small></p>
+
+<script>
+"use strict";
+
+const MIRROR_URL = "https://raw.githubusercontent.com/olgapelloni/frequency_detector/master/freqrnc2011.csv";
+const MIN_IPM = 1.0;
+const POS = { s:"сущ.", v:"глаг.", a:"прил." };
+const SYMBOLS = "!@#$%&*_-+=?";
+
+// Перевод ЙЦУКЕН -> EN с сохранением регистра
+const RU_EN = {
+  "й":"Q","ц":"W","у":"E","к":"R","е":"T","н":"Y","г":"U","ш":"I","щ":"O","з":"P",
+  "ф":"A","ы":"S","в":"D","а":"F","п":"G","р":"H","о":"J","л":"K","д":"L",
+  "я":"Z","ч":"X","с":"C","м":"V","и":"B","т":"N","ь":"M",
+  "х":["[","{"], "ъ":["]","}"], "ж":[";",":"], "э":["'","\""],
+  "б":[",","<"], "ю":[".",">"], "ё":["`","~"]
+};
+
+function toEn(fragment) {
+  let out = "";
+  for (const ch of fragment) {
+    const low = ch.toLowerCase();
+    const m = RU_EN[low];
+    if (!m) { out += "?"; continue; }
+    if (Array.isArray(m)) out += (ch === low ? m[0] : m[1]);
+    else out += (ch === low ? m.toLowerCase() : m.toUpperCase());
+  }
+  return out;
+}
+
+// Резервный словарь — работает даже без сети
+const EMBED_NOUNS = ("Погода Подушка Мелодия Лестница Печенье Путешествие Водопад " +
+  "Кинотеатр Библиотека Мандарин Карандаш Телевизор Настроение Прогулка Улитка " +
+  "Фонарик Цветочек Черешня Веранда Голубика Клубника Ромашка Апрель Апельсин " +
+  "Бабочка Дорога Ежевика Зонтик Океан Ракета Соседка Яблоня Гитарист Метель " +
+  "Пингвин Медведь Мальчуган Рыцарь Дракон Котёнок Капитан Волшебник").split(/\s+/);
+const EMBED_ADJ = ("Солнечный Морозный Загадочный Сказочный Великолепный Удивительный " +
+  "Безмятежный Волшебный Хмурый Весёлый Хриплый Бесстрашный Грозный Ленивый Хитрый " +
+  "Зимний Летний Нежный Пушистый Смелый Сильный Целебный Щедрый").split(/\s+/);
+const EMBED_VERBS = ("Гулять Мечтать Рисовать Наблюдать Путешествовать Танцевать " +
+  "Учиться Шуршать Ворошить Доверять Считать Кричать Летать Обедать Думать Играть " +
+  "Побеждать Хохотать Жонглировать Экономить Убегать Догонять Шутить Встречать " +
+  "Просыпаться").split(/\s+/);
+
+function emptyDict() { return { "сущ.": [], "глаг.": [], "прил.": [] }; }
+
+function filterWord(lemma, pos, ipm) {
+  if (!(pos in POS)) return false;
+  if (ipm < MIN_IPM) return false;
+  const w = lemma.replace(/-/g, "");
+  return w.length >= 6 && /^\p{L}+$/u.test(w);
+}
+
+function parseCsv(text) {
+  const lines = text.split(/\r?\n/);
+  if (!lines.length) return null;
+  const header = lines[0].split("\t").map(s => s.trim());
+  const iL = header.findIndex(h => h.toLowerCase() === "lemma");
+  const iP = header.findIndex(h => h.toLowerCase() === "pos");
+  let iF = header.findIndex(h => h.toLowerCase().startsWith("freq"));
+  if (iF < 0) iF = header.length - 1;
+  if (iL < 0 || iP < 0) return null;
+
+  const words = emptyDict();
+  for (let i = 1; i < lines.length; i++) {
+    const c = lines[i].split("\t");
+    if (c.length <= Math.max(iL, iP, iF)) continue;
+    const pos = (c[iP] || "").trim();
+    const ipm = parseFloat((c[iF] || "").replace(",", ".")) || 0;
+    const lemma = (c[iL] || "").trim();
+    if (!filterWord(lemma, pos, ipm)) continue;
+    const w = lemma.replace(/-/g, "");
+    words[POS[pos]].push(w.charAt(0).toUpperCase() + w.slice(1));
+  }
+  return words;
+}
+
+function validDict(d) {
+  return d && ["сущ.", "глаг.", "прил."].every(k => Array.isArray(d[k]));
+}
+
+// Криптографическая случайность
+function randInt(max) {
+  const u32 = new Uint32Array(1);
+  const limit = Math.floor(0xFFFFFFFF / max) * max;
+  let v;
+  do { crypto.getRandomValues(u32); v = u32[0]; } while (v >= limit);
+  return v % max;
+}
+function randRange(min, max) { return min + randInt(max - min + 1); }
+function pick(arr) { return arr[randInt(arr.length)]; }
+function sample(arr, n) {
+  const pool = arr.slice(), out = [];
+  while (out.length < n && pool.length)
+    out.push(pool.splice(randInt(pool.length), 1)[0]);
+  return out;
+}
+
+// ---------- Грамматика для режима «Связная фраза» ----------
+
+// Род существительного по окончанию (+ частотные исключения)
+const MASC_EXC = new Set(["папа", "дедушка", "мужчина", "юноша", "судья", "дядя", "воевода", "кофе"]);
+const NEUT_EXC = new Set(["меню", "время", "имя", "пламя", "знамя", "семя", "бремя", "вымя"]);
+function nounGender(w) {
+  const l = w.toLowerCase();
+  if (MASC_EXC.has(l)) return "m";
+  if (NEUT_EXC.has(l)) return "n";
+  const last = l[l.length - 1];
+  if (last === "а" || last === "я") return "f";
+  if (last === "о" || last === "е") return "n";
+  if (last === "ь") return null;          // род неясен — в связной фразе не участвует
+  return "m";
+}
+
+// Формы прилагательного по роду (словарь даёт мужскую форму)
+function adjForms(lemma) {
+  const l = lemma.toLowerCase();
+  if (l.endsWith("ый") || l.endsWith("ой"))
+    return { m: lemma, f: lemma.slice(0, -2) + "ая", n: lemma.slice(0, -2) + "ое" };
+  if (l.endsWith("ий"))
+    return { m: lemma, f: lemma.slice(0, -2) + "яя", n: lemma.slice(0, -2) + "ее" };
+  return null; // необычное окончание — пропускаем
+}
+
+// Прошедшее время глагола с согласованием по роду
+function verbPast(lemma, gender) {
+  const l = lemma.toLowerCase();
+  let stem, refl = false;
+  if (l.endsWith("ться")) { stem = lemma.slice(0, -4); refl = true; }
+  else if (l.endsWith("тись")) { stem = lemma.slice(0, -4); refl = true; }
+  else if (l.endsWith("ть")) { stem = lemma.slice(0, -2); }
+  else return null;                        // идти, нести и т.п. — не берём
+  if (stem.toLowerCase().endsWith("ере")) return null; // тереть/умереть — нерегулярные
+  const end = gender === "m" ? (refl ? "лся" : "л")
+            : gender === "f" ? (refl ? "лась" : "ла")
+            : (refl ? "лось" : "ло");
+  return stem + end;
+}
+
+// Пулы слов для связных фраз
+let pools = null;
+function buildPools(dict) {
+  const nouns = { m: [], f: [], n: [] };
+  for (const w of dict["сущ."]) {
+    const g = nounGender(w);
+    if (g) nouns[g].push({ w: w, g: g });
+  }
+  const adj = [], verbs = [];
+  for (const w of dict["прил."]) if (adjForms(w)) adj.push(w);
+  for (const w of dict["глаг."]) if (verbPast(w, "m")) verbs.push(w);
+  pools = { nouns, adj, verbs };
+}
+
+// ---------- Настройки ----------
+
+const DEF_CFG = { story:true, words:3, letters:3, minNum:100, maxNum:999,
+                  count:1, symbols:false, symCount:2 };
+let cfg = (function () {
+  try {
+    const s = JSON.parse(localStorage.getItem("settings"));
+    if (s && typeof s === "object") return Object.assign({}, DEF_CFG, s);
+  } catch {}
+  return Object.assign({}, DEF_CFG);
+})();
+function saveSettings() { try { localStorage.setItem("settings", JSON.stringify(cfg)); } catch {} }
+
+// ---------- Генерация ----------
+
+function makeSymbols() {
+  let s = "";
+  if (cfg.symbols) for (let i = 0; i < cfg.symCount; i++) s += SYMBOLS[randInt(SYMBOLS.length)];
+  return s;
+}
+function makeNumber() {
+  return randRange(Math.min(cfg.minNum, cfg.maxNum), Math.max(cfg.minNum, cfg.maxNum));
+}
+
+function generateClassic(dict) {
+  const all = dict["сущ."].concat(dict["глаг."], dict["прил."]);
+  if (all.length < cfg.words) return null;
+  const picked = sample(all, cfg.words);
+  const chunks = picked.map(w => toEn(w.slice(0, cfg.letters)));
+  const num = makeNumber();
+  const syms = makeSymbols();
+  return { pw: num + chunks.join("") + syms,
+           mnemonic: num + " " + picked.join(" ") + (syms ? " " + syms : "") };
+}
+
+function generateStory(dict) {
+  if (!pools) buildPools(dict);
+  const combined = pools.nouns.m.concat(pools.nouns.f, pools.nouns.n);
+  if (combined.length < 1 || pools.adj.length < 1 || pools.verbs.length < 1)
+    return generateClassic(dict);          // пулов не хватает — тихий откат
+
+  // Схемы по количеству слов:
+  // 3: Прил Сущ Глаг | Сущ Глаг Сущ
+  // 4: Прил Сущ Глаг Сущ
+  // 5: Прил Сущ Глаг Прил Сущ
+  let pattern;
+  const r = randInt(10);
+  if (cfg.words === 3) pattern = r < 7 ? ["adj", "noun", "verb"] : ["noun", "verb", "noun"];
+  else if (cfg.words === 4) pattern = ["adj", "noun", "verb", "noun"];
+  else pattern = ["adj", "noun", "verb", "adj", "noun"];
+
+  const kNouns = pattern.filter(s => s === "noun").length;
+  const kAdj = pattern.filter(s => s === "adj").length;
+  if (combined.length < kNouns || pools.adj.length < kAdj)
+    return generateClassic(dict);
+
+  const chosenNouns = sample(combined, kNouns);
+  const genders = chosenNouns.map(n => n.g);
+  const chosenAdj = sample(pools.adj, kAdj);
+  let ai = 0, ni = 0;
+  const parts = [];
+  for (const slot of pattern) {
+    if (slot === "noun") { parts.push(chosenNouns[ni].w); ni++; }
+    else if (slot === "adj") {
+      const forms = adjForms(chosenAdj[ai++]);
+      parts.push(forms[genders[ni]] || forms.m);
+    } else { // verb: согласуется с предыдущим существительным
+      const v = pick(pools.verbs);
+      parts.push(verbPast(v, genders[ni - 1]) || v);
+    }
+  }
+
+  const num = makeNumber();
+  const syms = makeSymbols();
+  return { pw: num + parts.map(w => toEn(w.slice(0, cfg.letters))).join("") + syms,
+           mnemonic: num + " " + parts.join(" ") + (syms ? " " + syms : "") };
+}
+
+function generateOne(dict) {
+  return cfg.story ? generateStory(dict) : generateClassic(dict);
+}
+
+// Последняя сгенерированная партия — для экспорта
+let lastResults = [];
+
+function renderResults() {
+  const single = document.getElementById("single");
+  const multi = document.getElementById("multi");
+  const list = document.getElementById("list");
+  lastResults = [];
+
+  if (cfg.count === 1) {
+    single.style.display = "";
+    multi.style.display = "none";
+    const g = generateOne(current);
+    if (g) {
+      lastResults.push(g);
+      document.getElementById("pw").textContent = g.pw;
+      document.getElementById("hint").textContent = "Как запомнить: " + g.mnemonic;
+    }
+  } else {
+    single.style.display = "none";
+    multi.style.display = "";
+    document.getElementById("multiHead").textContent = "Сгенерировано паролей: " + cfg.count;
+    list.innerHTML = "";
+    for (let i = 0; i < cfg.count; i++) {
+      const g = generateOne(current);
+      if (!g) break;
+      lastResults.push(g);
+      const item = document.createElement("div");
+      item.className = "item";
+      const pwP = document.createElement("p");
+      pwP.className = "pw mono";
+      pwP.textContent = g.pw;
+      const hintP = document.createElement("p");
+      hintP.className = "hint";
+      hintP.textContent = "Как запомнить: " + g.mnemonic;
+      const row = document.createElement("div");
+      row.className = "row";
+      const btn = document.createElement("button");
+      btn.className = "btn-small ghost";
+      btn.dataset.pw = g.pw;
+      btn.textContent = "Копировать";
+      row.appendChild(btn);
+      item.appendChild(pwP);
+      item.appendChild(hintP);
+      item.appendChild(row);
+      list.appendChild(item);
+    }
+  }
+}
+
+// ---------- Экспорт в txt ----------
+
+// Формат строки: пароль  [Tab]  расшифровка (число, слова, спецсимволы если есть)
+function exportTxt() {
+  if (!lastResults.length) return;
+  const text = lastResults.map(g => g.pw + "\t" + g.mnemonic).join("\r\n") + "\r\n";
+  const blob = new Blob(["\uFEFF" + text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "passwords.txt";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- Копирование ----------
+
+function copyText(t, btn) {
+  const done = () => {
+    if (btn) {
+      const old = btn.textContent;
+      btn.textContent = "Скопировано!";
+      setTimeout(() => btn.textContent = old, 1500);
+    }
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(t).then(done).catch(() => fallback());
+  } else fallback();
+  function fallback() {
+    const ta = document.createElement("textarea");
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); } catch {}
+    document.body.removeChild(ta);
+  }
+}
+
+// ---------- Словарь и статистика ----------
+
+let current = emptyDict();
+
+function render(words, srcNote) {
+  if (!validDict(words)) return;
+  current = words;
+  buildPools(words);
+  const all = words["сущ."].concat(words["глаг."], words["прил."]);
+  document.getElementById("stat").innerHTML =
+    "Слов в словаре: <b>" + all.length + "</b> — сущ.: " + words["сущ."].length +
+    ", глаг.: " + words["глаг."].length + ", прил.: " + words["прил."].length;
+  document.getElementById("sample").textContent =
+    "Например: " + sample(all, Math.min(8, all.length)).join(", ");
+  document.getElementById("src").innerHTML = srcNote;
+  renderResults();
+  try { localStorage.setItem("dict", JSON.stringify(words)); } catch {}
+}
+
+// ---------- Настройки: привязка ----------
+
+function readSettings() {
+  const clamp = (v, lo, hi, dflt) => {
+    v = parseInt(v, 10);
+    return isNaN(v) ? dflt : Math.min(hi, Math.max(lo, v));
+  };
+
+  cfg.story = document.getElementById("setStyle").value === "story";
+  cfg.words = clamp(document.getElementById("setWords").value, 3, 5, 3);
+  cfg.letters = clamp(document.getElementById("setLetters").value, 3, 4, 3);
+
+  let mn = parseInt(document.getElementById("setMin").value, 10);
+  let mx = parseInt(document.getElementById("setMax").value, 10);
+  if (isNaN(mn)) mn = 100;
+  if (isNaN(mx)) mx = 999;
+  mn = Math.max(1, mn); mx = Math.max(1, mx);
+  if (mn > mx) { const t = mn; mn = mx; mx = t; }
+  cfg.minNum = mn; cfg.maxNum = mx;
+
+  cfg.count = clamp(document.getElementById("setCount").value, 1, 20, 1);
+  cfg.symbols = document.getElementById("setSym").checked;
+  cfg.symCount = clamp(document.getElementById("setSymCount").value, 1, 4, 2);
+
+  document.getElementById("setMin").value = mn;
+  document.getElementById("setMax").value = mx;
+  document.getElementById("symCountWrap").style.display = cfg.symbols ? "" : "none";
+
+  saveSettings();
+  renderResults();
+}
+
+["setStyle", "setWords", "setLetters", "setMin", "setMax", "setCount", "setSym", "setSymCount"]
+  .forEach(id => {
+    const el = document.getElementById(id);
+    el.addEventListener("change", readSettings);
+    el.addEventListener("input", readSettings);
+  });
+
+// Кнопки
+document.getElementById("gen").addEventListener("click", renderResults);
+document.getElementById("genMulti").addEventListener("click", renderResults);
+document.getElementById("copy").addEventListener("click", e => {
+  copyText(document.getElementById("pw").textContent, e.target);
+});
+document.getElementById("export").addEventListener("click", exportTxt);
+document.getElementById("exportMulti").addEventListener("click", exportTxt);
+document.getElementById("list").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-pw]");
+  if (btn) copyText(btn.dataset.pw, btn);
+});
+
+// Восстановить сохранённые настройки в поля
+(function initFields() {
+  document.getElementById("setStyle").value = cfg.story ? "story" : "classic";
+  document.getElementById("setWords").value = cfg.words;
+  document.getElementById("setLetters").value = cfg.letters;
+  document.getElementById("setMin").value = cfg.minNum;
+  document.getElementById("setMax").value = cfg.maxNum;
+  document.getElementById("setCount").value = cfg.count;
+  document.getElementById("setSym").checked = cfg.symbols;
+  document.getElementById("setSymCount").value = cfg.symCount;
+  document.getElementById("symCountWrap").style.display = cfg.symbols ? "" : "none";
+})();
+
+// ---------- Загрузка словаря ----------
+
+(async () => {
+  try {
+    // 1. Резервный словарь — мгновенный старт
+    const embed = emptyDict();
+    EMBED_NOUNS.forEach(w => embed["сущ."].push(w));
+    EMBED_ADJ.forEach(w => embed["прил."].push(w));
+    EMBED_VERBS.forEach(w => embed["глаг."].push(w));
+    render(embed, "Источник: встроенный резервный словарь");
+
+    // 2. Кэш localStorage, если формат корректный
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem("dict")); } catch {}
+    if (validDict(cached) && cached["сущ."].concat(cached["глаг."], cached["прил."]).length >= 100) {
+      render(cached, "Источник: локальный кэш браузера");
+    }
+
+    // 3. Живой словарь с GitHub
+    const resp = await fetch(MIRROR_URL);
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const words = parseCsv(await resp.text());
+    if (validDict(words) && words["сущ."].concat(words["глаг."], words["прил."]).length >= 100) {
+      render(words, "Источник: живой частотный словарь НКРЯ (GitHub, HTTPS)");
+    }
+  } catch (e) {
+    document.getElementById("stat").innerHTML =
+      '<span class="warn">Живой словарь недоступен (' + (e && e.message ? e.message : "ошибка сети") +
+      ") — работает резервный</span>";
+  }
+})();
+</script>
 </body>
 </html>
